@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quetelet’s Average Man – The Bell Curve of Human Qualities</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--bg:#f6f8fb;--card:#fff;--muted:#6b7280;--accent:#3b82f6;--danger:#ef4444}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{background:linear-gradient(180deg,#f8fbff 0%,var(--bg) 100%);color:#0f172a;padding:28px}
+    .container{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:320px 1fr;gap:20px}
+    header{grid-column:1/-1;margin-bottom:6px}
+    h1{margin:0;font-size:20px}
+    p.lead{margin:8px 0 18px;color:var(--muted);max-width:70%}
+    .panel{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 20px rgba(15,23,42,0.06)}
+    .qualities{display:flex;flex-direction:column;gap:8px}
+    .quality-btn{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:8px;border:1px solid #e6eefb;background:linear-gradient(180deg,#fff,#fbfdff);cursor:pointer}
+    .quality-btn.active{border-color:var(--accent);box-shadow:inset 0 0 0 3px rgba(59,130,246,0.06)}
+    .meta{font-size:12px;color:var(--muted)}
+    .left-footer{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+    label{font-size:13px;color:var(--muted)}
+    input[type=number]{width:100%;padding:8px;border-radius:8px;border:1px solid #dbeafe}
+    .row{display:flex;gap:8px}
+    button.btn{background:var(--accent);color:#fff;padding:8px 12px;border-radius:8px;border:0;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid #e6eefb;color:var(--muted)}
+    .canvas-wrap{display:flex;flex-direction:column;gap:12px}
+    #curveCanvas{width:100%;height:420px;border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,0.6),rgba(250,252,255,0.8));box-shadow:inset 0 1px 0 rgba(255,255,255,0.6)}
+    .readouts{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .readout{background:#fff;padding:8px 10px;border-radius:8px;border:1px solid #eef2ff;min-width:160px}
+    .warning{color:var(--danger);font-weight:600}
+    footer.note{grid-column:1/-1;margin-top:14px;color:var(--muted);font-size:13px}
+    @media (max-width:880px){.container{grid-template-columns:1fr;}.panel{padding:12px}#curveCanvas{height:340px}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Quetelet’s Average Man – The Bell Curve of Human Qualities</h1>
+      <p class="lead">Adolphe Quetelet proposed that many physical and moral traits of humans follow statistical laws; the "average man" sits at the center of these bell curves. Explore how values relate to population percentiles.</p>
+    </header>
+
+    <aside class="panel">
+      <h3 style="margin:0 0 10px 0">Qualities</h3>
+      <div class="qualities" id="qualities"></div>
+
+      <div class="left-footer">
+        <div>
+          <label for="userValue">Enter your value (placeholder shows typical):</label>
+          <input id="userValue" type="number" placeholder="e.g. 170" />
+        </div>
+        <div class="row">
+          <button id="plotBtn" class="btn">Plot my value</button>
+          <button id="resetBtn" class="ghost">Reset</button>
+        </div>
+        <div style="margin-top:6px">
+          <label for="cursorSlider">Cursor slider</label>
+          <input id="cursorSlider" type="range" min="0" max="100" value="50" style="width:100%" />
+        </div>
+      </div>
+    </aside>
+
+    <main class="panel canvas-wrap">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <strong id="qualityTitle">Height</strong>
+          <div class="meta" id="qualityMeta">μ=170 σ=10</div>
+        </div>
+        <div class="meta">X axis: μ − 3σ → μ + 3σ</div>
+      </div>
+
+      <canvas id="curveCanvas" width="800" height="420"></canvas>
+
+      <div class="readouts">
+        <div class="readout" id="cursorReadout">Value: — &nbsp; | &nbsp; Density: — &nbsp; | &nbsp; Percentile: —</div>
+        <div class="readout" id="userReadout">Your value: —</div>
+        <div class="readout" id="warningBox" style="display:none"></div>
+      </div>
+    </main>
+
+    <footer class="note">Tip: Drag across the curve or use the slider to explore percentiles. Click a quality to switch curves. The user value marker is persistent until reset.</footer>
+  </div>
+
+  <script>
+  // Data for qualities
+  const qualities = [
+    {id:'height', group:'Physical', name:'Height', unit:'cm', mean:170, sd:10, example:170},
+    {id:'weight', group:'Physical', name:'Weight', unit:'kg', mean:70, sd:12, example:70},
+    {id:'grip', group:'Physical', name:'Grip strength', unit:'kg', mean:40, sd:8, example:40},
+    {id:'law', group:'Moral', name:'Law-abidingness', unit:'score', mean:75, sd:12, example:75},
+    {id:'gen', group:'Moral', name:'Generosity', unit:'score', mean:60, sd:15, example:60},
+    {id:'prud', group:'Moral', name:'Prudence', unit:'score', mean:65, sd:10, example:65}
+  ];
+
+  // DOM refs
+  const qualitiesEl = document.getElementById('qualities');
+  const qualityTitle = document.getElementById('qualityTitle');
+  const qualityMeta = document.getElementById('qualityMeta');
+  const canvas = document.getElementById('curveCanvas');
+  const ctx = canvas.getContext('2d');
+  const cursorReadout = document.getElementById('cursorReadout');
+  const userReadout = document.getElementById('userReadout');
+  const warningBox = document.getElementById('warningBox');
+  const plotBtn = document.getElementById('plotBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const userValueInput = document.getElementById('userValue');
+  const cursorSlider = document.getElementById('cursorSlider');
+
+  // Canvas sizing for devicePixelRatio
+  function resizeCanvas(){
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    draw();
+  }
+  window.addEventListener('resize', debounce(resizeCanvas,120));
+
+  // App state
+  let current = qualities[0];
+  let xMin, xMax; // view range
+  let cursorXValue = current.mean; // data-space
+  let cursorOn = true;
+  let userMarker = null; // {value,clamped}
+  let animOpacity = 1; // for transitions
+
+  // Initialize UI
+  function init(){
+    // build quality buttons
+    qualities.forEach(q=>{
+      const btn = document.createElement('button');
+      btn.className = 'quality-btn';
+      btn.innerHTML = `<div><strong>${q.name}</strong><div class="meta">${q.group} · μ=${q.mean} σ=${q.sd}</div></div><div class="meta">${q.unit}</div>`;
+      btn.addEventListener('click',()=>selectQuality(q,btn));
+      qualitiesEl.appendChild(btn);
+      if(q===current) btn.classList.add('active');
+    });
+
+    userValueInput.placeholder = 'Typical: ' + current.example;
+    userValueInput.value = '';
+
+    // slider binds
+    cursorSlider.addEventListener('input', ()=>{
+      const t = cursorSlider.value/100;
+      cursorXValue = xMin + t*(xMax-xMin);
+      draw();
+    });
+
+    // canvas mouse interactions
+    canvas.addEventListener('mousemove', e=>{
+      const v = clientXToValue(e.clientX);
+      cursorXValue = v;
+      draw();
+    });
+    canvas.addEventListener('mouseleave', ()=>{ /* keep last position */ });
+    canvas.addEventListener('click', e=>{
+      // set cursor exactly
+      const v = clientXToValue(e.clientX);
+      cursorXValue = v;
+      draw();
+    });
+
+    plotBtn.addEventListener('click', ()=>{
+      const val = parseFloat(userValueInput.value);
+      if(isNaN(val)){ alert('Please enter a numeric value'); return; }
+      plotUserValue(val);
+    });
+    resetBtn.addEventListener('click', ()=>{ userMarker=null; userReadout.textContent='Your value: —'; warningBox.style.display='none'; draw(); });
+
+    // initial draw
+    updateViewRange();
+    resizeCanvas();
+  }
+
+  function selectQuality(q,btn){
+    // toggle active
+    document.querySelectorAll('.quality-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    current = q;
+    qualityTitle.textContent = q.name;
+    qualityMeta.textContent = `μ=${q.mean} σ=${q.sd}`;
+    userValueInput.placeholder = 'Typical: ' + q.example;
+    // animate fade
+    animOpacity = 0; // fade-out then in
+    updateViewRange();
+    // tween
+    const start = performance.now();
+    requestAnimationFrame(function step(ts){
+      const t = Math.min(1,(ts-start)/300);
+      animOpacity = t;
+      draw();
+      if(t<1) requestAnimationFrame(step);
+    });
+  }
+
+  function updateViewRange(){
+    xMin = current.mean - 3*current.sd;
+    xMax = current.mean + 3*current.sd;
+    // ensure cursor within range
+    if(cursorXValue < xMin) cursorXValue = xMin + (xMax-xMin)/2;
+    if(cursorXValue > xMax) cursorXValue = current.mean;
+  }
+
+  // Math utilities
+  function normalPDF(x, mean, sd){
+    const z = (x-mean)/sd;
+    return Math.exp(-0.5*z*z) / (sd * Math.sqrt(2*Math.PI));
+  }
+
+  // Error function approximation (Abramowitz & Stegun)
+  function erf(x){
+    // save sign
+    const sign = x >= 0 ? 1 : -1;
+    x = Math.abs(x);
+    const a1= 0.254829592, a2=-0.284496736, a3=1.421413741, a4=-1.453152027, a5=1.061405429;
+    const p = 0.3275911;
+    const t = 1.0/(1.0 + p*x);
+    const y = 1 - (((((a5*t + a4)*t) + a3)*t + a2)*t + a1)*t*Math.exp(-x*x);
+    return sign * y;
+  }
+
+  function normalCDF(x, mean, sd){
+    return 0.5 * (1 + erf((x-mean)/(sd*Math.sqrt(2))));
+  }
+
+  // Public API: drawBellCurve as requested
+  // Draws the bell curve for given parameters without changing the selected quality state.
+  function drawBellCurve(mean, sd, qualityName = 'Quality', unit = ''){
+    // temporarily swap current into a shallow object for drawing
+    const prev = current;
+    current = {mean: mean, sd: sd, name: qualityName, unit: unit};
+    updateViewRange();
+    draw();
+    current = prev;
+  }
+
+  // Drawing
+  function draw(){
+    // clear
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const rect = canvas.getBoundingClientRect();
+    // chart area padding
+    const pad = {l:48, r:24, t:28, b:48};
+    const w = rect.width - pad.l - pad.r;
+    const h = rect.height - pad.t - pad.b;
+    const originX = pad.l;
+    const originY = pad.t + h;
+
+    // draw axes
+    ctx.save();
+    ctx.strokeStyle = '#cfe3ff'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(originX, originY); ctx.lineTo(originX + w, originY); ctx.stroke();
+    // y axis
+    ctx.beginPath(); ctx.moveTo(originX, originY); ctx.lineTo(originX, pad.t); ctx.stroke();
+
+    // compute PDF samples
+    const samples = 200;
+    const xs = [];
+    const pdfs = [];
+    let maxPdf = 0;
+    for(let i=0;i<=samples;i++){
+      const t = i/samples;
+      const x = xMin + t*(xMax-xMin);
+      const p = normalPDF(x,current.mean,current.sd);
+      xs.push(x); pdfs.push(p);
+      if(p>maxPdf) maxPdf = p;
+    }
+
+    // scale pdf to fit height (leave headroom)
+    const yScale = (h*0.86) / maxPdf;
+
+    // draw filled curve
+    ctx.beginPath();
+    xs.forEach((x,i)=>{
+      const px = originX + ((x-xMin)/(xMax-xMin))*w;
+      const py = originY - pdfs[i]*yScale;
+      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    });
+    ctx.lineTo(originX + w, originY);
+    ctx.lineTo(originX, originY);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(59,130,246,${0.14*animOpacity})`;
+    ctx.fill();
+
+    // curve stroke
+    ctx.beginPath();
+    xs.forEach((x,i)=>{
+      const px = originX + ((x-xMin)/(xMax-xMin))*w;
+      const py = originY - pdfs[i]*yScale;
+      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    });
+    ctx.strokeStyle = `rgba(59,130,246,${0.98*animOpacity})`;
+    ctx.lineWidth = 2.2; ctx.stroke();
+
+    // draw mean tick
+    const meanX = originX + ((current.mean - xMin)/(xMax-xMin))*w;
+    ctx.strokeStyle = '#111827'; ctx.setLineDash([4,6]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(meanX, originY); ctx.lineTo(meanX, pad.t); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // draw cursor marker (vertical dashed)
+    const cursorPx = originX + ((cursorXValue - xMin)/(xMax-xMin))*w;
+    const cursorClamped = Math.max(originX, Math.min(originX + w, cursorPx));
+    ctx.strokeStyle = '#111827'; ctx.setLineDash([6,4]); ctx.beginPath(); ctx.moveTo(cursorClamped, originY); ctx.lineTo(cursorClamped, pad.t); ctx.lineWidth=1; ctx.stroke(); ctx.setLineDash([]);
+
+    // find y on curve for cursorX
+    const cursorPdf = normalPDF(cursorXValue, current.mean, current.sd);
+    const cursorPy = originY - cursorPdf*yScale;
+    // circle at point
+    ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.arc(cursorClamped, cursorPy, 4,0,Math.PI*2); ctx.fill();
+
+    // draw user marker if present
+    if(userMarker){
+      const ux = userMarker.value;
+      const uPx = originX + ((ux - xMin)/(xMax-xMin))*w;
+      const clamped = Math.max(originX, Math.min(originX + w, uPx));
+      const uPdf = normalPDF(ux, current.mean, current.sd);
+      const uPy = originY - uPdf*yScale;
+      ctx.fillStyle = 'rgba(239,68,68,0.95)'; ctx.beginPath(); ctx.arc(clamped, uPy, 5,0,Math.PI*2); ctx.fill();
+      // dashed vertical
+      ctx.strokeStyle = 'rgba(239,68,68,0.6)'; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(clamped, originY); ctx.lineTo(clamped, uPy+2); ctx.stroke(); ctx.setLineDash([]);
+    }
+
+    // axis labels
+    ctx.fillStyle = '#0f172a'; ctx.font = '12px Inter, sans-serif'; ctx.textAlign='center';
+    // x ticks: -3σ, -2σ, -1σ, mean, +1σ...
+    const ticks = [-3,-2,-1,0,1,2,3];
+    ticks.forEach(k=>{
+      const xv = current.mean + k*current.sd;
+      const px = originX + ((xv-xMin)/(xMax-xMin))*w;
+      ctx.beginPath(); ctx.moveTo(px, originY); ctx.lineTo(px, originY+6); ctx.strokeStyle='#e6eefb'; ctx.lineWidth=1; ctx.stroke();
+      ctx.fillStyle='#374151'; ctx.fillText((Math.round(xv*10)/10) + (current.unit==='score'?'':' ' + current.unit), px, originY+20);
+    });
+
+    // Y label
+    ctx.save(); ctx.translate(pad.l-36, pad.t + h/2); ctx.rotate(-Math.PI/2);
+    ctx.fillStyle='#374151'; ctx.textAlign='center'; ctx.fillText('Probability density', 0,0); ctx.restore();
+
+    // update readouts
+    const percentile = normalCDF(cursorXValue,current.mean,current.sd);
+    cursorReadout.textContent = `${current.name}: ${formatNum(cursorXValue)} ${current.unit!=='score'?current.unit:''}  |  Density: ${formatNum(cursorPdf)}  |  Percentile: ${Math.round(percentile*100)}%`;
+
+    // update slider position
+    const t = (cursorXValue - xMin)/(xMax-xMin); cursorSlider.value = Math.round(t*100);
+
+    ctx.restore();
+  }
+
+  function formatNum(n){
+    return (Math.round(n*100)/100).toLocaleString();
+  }
+
+  function clientXToValue(clientX){
+    const rect = canvas.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const padL = 48; const padR = 24; const w = rect.width - padL - padR;
+    const t = (x - padL)/w;
+    const value = xMin + t*(xMax-xMin);
+    return value;
+  }
+
+  function plotUserValue(val){
+    userMarker = {value: val};
+    // warn if outside
+    if(val < xMin || val > xMax){
+      warningBox.style.display='block';
+      warningBox.textContent = 'Warning: Your value is extreme – off the visible scale. Marker shown at nearest edge.';
+    } else { warningBox.style.display='none'; }
+    // compute percentile and sd distance
+    const pct = normalCDF(val, current.mean, current.sd);
+    const z = (val - current.mean)/current.sd;
+    userReadout.textContent = `Your value: ${formatNum(val)} ${current.unit!=='score'?current.unit:''} — ${Math.round(pct*100)}% percentile (${formatNum(z)} σ from mean)`;
+    draw();
+  }
+
+  // debounce
+  function debounce(fn,ms){let t;return (...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}}
+
+  // Initialize
+  init();
+  </script>
+</body>
+</html>
